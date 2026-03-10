@@ -1,0 +1,7 @@
+{
+  "name": "Blue Note Vinyl Valuator",
+  "description": "An application to identify and estimate the value of Blue Note vinyl records by analyzing a photo of the record's label. Uses AI to determine the artist, title, catalog number, and market value.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
