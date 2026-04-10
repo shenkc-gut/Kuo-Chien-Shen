@@ -13,6 +13,7 @@ interface RecordCardProps {
   t: ReturnType<typeof getTranslations>;
   onAddCoverPhoto?: () => void;
   onAddLabelPhoto?: () => void;
+  onAddSurfacePhoto?: () => void;
   onAddCoverUrl?: (url: string) => void;
   isSearchingWebAssets?: boolean;
 }
@@ -85,9 +86,10 @@ export const BlueNoteCover: React.FC<BlueNoteCoverProps> = ({ title, artist, cat
 };
 
 
-export const RecordCard: React.FC<RecordCardProps> = ({ info, onReset, onAddToCollection, isInCollection, isViewingFromCollection, t, onAddCoverPhoto, onAddLabelPhoto, onAddCoverUrl, isSearchingWebAssets = false }) => {
+export const RecordCard: React.FC<RecordCardProps> = ({ info, onReset, onAddToCollection, isInCollection, isViewingFromCollection, t, onAddCoverPhoto, onAddLabelPhoto, onAddSurfacePhoto, onAddCoverUrl, isSearchingWebAssets = false }) => {
   // Helper to handle image error and fallback
   const [imageError, setImageError] = React.useState(false);
+  const [isSpinning, setIsSpinning] = React.useState(true);
 
   // Reset error state when the cover URL changes (e.g. user takes a photo)
   useEffect(() => {
@@ -232,7 +234,9 @@ export const RecordCard: React.FC<RecordCardProps> = ({ info, onReset, onAddToCo
                             <img 
                                 src={info.userLabelImage} 
                                 alt="Record label" 
-                                className="w-32 h-32 rounded-full object-cover border-4 border-gray-600 shadow-lg hover:border-red-500 transition-colors" 
+                                onClick={() => setIsSpinning(!isSpinning)}
+                                title={isSpinning ? "Click to pause" : "Click to resume"}
+                                className={`w-32 h-32 rounded-full object-cover border-4 border-gray-600 shadow-lg hover:border-red-500 transition-colors cursor-pointer animate-spin-record ${!isSpinning ? 'pause-spin' : ''}`} 
                             />
                         ) : isSearchingWebAssets ? (
                             <div className="w-32 h-32 rounded-full border-4 border-gray-600 flex flex-col items-center justify-center text-gray-400 bg-gray-800/50">
@@ -250,6 +254,46 @@ export const RecordCard: React.FC<RecordCardProps> = ({ info, onReset, onAddToCo
                         )}
                     </div>
                 </div>
+
+                {/* Surface Grading Section */}
+                <div className="bg-gray-700/50 p-4 rounded-lg relative">
+                    <h3 className="font-semibold text-lg mb-2 text-gray-200 flex justify-between items-center">
+                        {info.surfaceImageUrl ? t.yourSurfaceScan : t.surfaceReference}
+                        {onAddSurfacePhoto && (
+                            <button onClick={onAddSurfacePhoto} className="text-xs text-red-400 hover:text-red-300 underline">
+                                {info.surfaceImageUrl ? t.edit : t.scanSurface}
+                            </button>
+                        )}
+                    </h3>
+                    <div className="flex flex-col gap-4">
+                        {info.surfaceImageUrl ? (
+                            <div className="flex flex-col sm:flex-row gap-4 items-start">
+                                <img 
+                                    src={info.surfaceImageUrl} 
+                                    alt="Vinyl surface" 
+                                    className="w-32 h-32 rounded-lg object-cover border-2 border-gray-600 shadow-md flex-shrink-0" 
+                                />
+                                <div className="flex-1">
+                                    <p className="text-lg font-bold text-white mb-1">
+                                        {t.condition}: <span className="text-red-400">{info.condition}</span>
+                                    </p>
+                                    <p className="text-sm text-gray-300 leading-relaxed">
+                                        <span className="font-semibold text-gray-400">{t.gradingNotes}:</span> {info.gradingNotes}
+                                    </p>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col items-center justify-center py-6 text-gray-400 border-2 border-dashed border-gray-600 rounded-lg">
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                </svg>
+                                <span className="text-sm text-center px-4">{t.scanSurfacePrompt}</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
             </div>
         </div>
         
@@ -274,6 +318,16 @@ export const RecordCard: React.FC<RecordCardProps> = ({ info, onReset, onAddToCo
         @keyframes fade-in {
             from { opacity: 0; transform: scale(0.95) translateY(10px); }
             to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes spin-record {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .animate-spin-record {
+            animation: spin-record 4s linear infinite;
+        }
+        .pause-spin {
+            animation-play-state: paused;
         }
         .animate-fade-in {
             animation: fade-in 0.5s ease-out forwards;

@@ -20,6 +20,9 @@ export interface RecordInfo {
   labelImageUrl?: string;
   labelImages?: LabelImage[];
   userLabelImage?: string;
+  condition?: string;
+  gradingNotes?: string;
+  surfaceImageUrl?: string;
 }
 
 export interface CollectionRecord extends RecordInfo {

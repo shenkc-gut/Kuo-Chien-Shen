@@ -1,9 +1,10 @@
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { getRecordValueFromText, getBatchRecordsFromRange, analyzeRecordImage, generateRecordImages, type UnifiedAnalysisResult } from './services/geminiService';
+import { getRecordValueFromText, getBatchRecordsFromRange, analyzeRecordImage, generateRecordImages, gradeVinylSurface, type UnifiedAnalysisResult } from './services/geminiService';
 import { type RecordInfo, type CollectionRecord } from './types';
 import { getTranslations, type Language } from './utils/translations';
 import { imageDatabase } from './imageDatabase';
+import { blueNoteDatabase } from './blueNoteDatabase';
 import { CameraIcon } from './components/CameraIcon';
 import { AlbumIcon } from './components/AlbumIcon';
 import { Spinner } from './components/Spinner';
@@ -20,6 +21,7 @@ const App: React.FC = () => {
   const [collection, setCollection] = useState<CollectionRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>('home');
+  const [loadingSurface, setLoadingSurface] = useState(false);
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem('language') as Language) || 'en');
   const [viewingFromCollection, setViewingFromCollection] = useState(false);
   
@@ -29,6 +31,7 @@ const App: React.FC = () => {
   
   // Secondary inputs for "Add Photo" actions on Result screen (keep distinct for specific edits)
   const editPhotoInputRef = useRef<HTMLInputElement>(null);
+  const surfacePhotoInputRef = useRef<HTMLInputElement>(null);
 
   const t = getTranslations(language);
 
@@ -520,7 +523,7 @@ const App: React.FC = () => {
       setIsSearchingWebAssets(true);
       const dbImages = findImageInDatabase(result.catalogNumber);
       
-      // If AI found a web cover URL, try to process it (unless we already have a user cover)
+      // 1. Process AI-provided web cover URL (unless we have a user cover)
       let processedWebCover: string | undefined = undefined;
       if (result.coverImageUrl && !userCoverImage) {
           try {
@@ -531,7 +534,7 @@ const App: React.FC = () => {
           }
       }
 
-      // If AI found a web label URL, try to process it (unless we already have a user label)
+      // 2. Process AI-provided web label URL (unless we have a user label)
       let processedWebLabel: string | undefined = undefined;
       if (result.labelImageUrl && !userLabelImage) {
           try {
@@ -542,18 +545,38 @@ const App: React.FC = () => {
           }
       }
 
-      // FALLBACK: If web images are still missing, try a dedicated text search to find them
-      if (!processedWebCover && !processedWebLabel && !userCoverImage && !userLabelImage) {
+      // 3. AUTOMATIC FILL-IN: If images are STILL missing, try a dedicated search or generation
+      const needsCover = !userCoverImage && !processedWebCover && !dbImages.coverImageUrl;
+      const needsLabel = !userLabelImage && !processedWebLabel;
+
+      if (needsCover || needsLabel) {
           try {
+              // Try a dedicated text search with Google Search tool enabled to find URLs
               const searchResult = await getRecordValueFromText(`${result.artist} ${result.title} ${result.catalogNumber}`, language);
-              if (searchResult.coverImageUrl && !processedWebCover) {
+              
+              if (needsCover && searchResult.coverImageUrl) {
                   processedWebCover = await fetchAndProcessImageUrl(searchResult.coverImageUrl);
               }
-              if (searchResult.labelImageUrl && !processedWebLabel) {
+              if (needsLabel && searchResult.labelImageUrl) {
                   processedWebLabel = await fetchAndProcessImageUrl(searchResult.labelImageUrl, 600, true);
               }
           } catch (e) {
               console.warn("Fallback search failed", e);
+          }
+
+          // LAST RESORT: If still missing after search, generate them using AI
+          if ((needsCover && !processedWebCover) || (needsLabel && !processedWebLabel)) {
+              try {
+                  const generated = await generateRecordImages(result.artist, result.title, result.catalogNumber);
+                  if (needsCover && !processedWebCover && generated.coverUrl) {
+                      processedWebCover = generated.coverUrl;
+                  }
+                  if (needsLabel && !processedWebLabel && generated.labelUrl) {
+                      processedWebLabel = generated.labelUrl;
+                  }
+              } catch (e) {
+                  console.warn("Image generation failed", e);
+              }
           }
       }
 
@@ -721,6 +744,41 @@ const App: React.FC = () => {
       }
   }, [language, currentRecord, collection]);
 
+  const handleSurfacePhoto = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file || !currentRecord) return;
+      
+      setLoadingSurface(true);
+      setScreen('loading'); 
+      // Add a small delay to allow the UI to update before blocking thread
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      try {
+        const aiImageBase64 = await compressForAi(file);
+        const imagePart = { inlineData: { data: aiImageBase64.split(',')[1], mimeType: 'image/jpeg' } };
+
+        const gradingResult = await gradeVinylSurface(imagePart, currentRecord.value, language);
+        
+        setCurrentRecord(prev => {
+            if (!prev) return null;
+            return { 
+                ...prev, 
+                condition: gradingResult.condition,
+                value: gradingResult.adjustedValue,
+                gradingNotes: gradingResult.gradingNotes,
+                surfaceImageUrl: aiImageBase64
+            };
+        });
+        setLoadingSurface(false);
+        setScreen('result');
+
+      } catch (e) {
+        console.error(e);
+        setLoadingSurface(false);
+        setScreen('result');
+        alert("Failed to grade surface. Please try again.");
+      }
+  }, [language, currentRecord]);
 
   const handleSearch = useCallback(async (query: string) => {
     setScreen('loading');
@@ -740,7 +798,15 @@ const App: React.FC = () => {
             if (start > end) throw new Error("Invalid range: Start number cannot be greater than end number.");
             if (end - start > 10) throw new Error("Range too large. Please search for a maximum of 10 records at a time to ensure accuracy.");
 
-            const batchResults = await getBatchRecordsFromRange(start, end, language);
+            const prefilledBatchData = [];
+            for (let i = start; i <= end; i++) {
+                const key = `BLP ${i}`;
+                if (blueNoteDatabase[key]) {
+                    prefilledBatchData.push(blueNoteDatabase[key]);
+                }
+            }
+
+            const batchResults = await getBatchRecordsFromRange(start, end, language, prefilledBatchData);
 
             if (!batchResults || batchResults.length === 0) {
                 throw new Error("No records found for this range.");
@@ -772,7 +838,17 @@ const App: React.FC = () => {
 
       // Fallback to Standard Single Search
     try {
-      const result: any = await getRecordValueFromText(query, language);
+      // Check if we have prefilled data in our local database
+      let prefilledData = undefined;
+      const dbKeyMatch = query.match(/(?:blp|blue note)?\s*(\d{4})/i);
+      if (dbKeyMatch) {
+          const key = `BLP ${dbKeyMatch[1]}`;
+          if (blueNoteDatabase[key]) {
+              prefilledData = blueNoteDatabase[key];
+          }
+      }
+
+      const result: any = await getRecordValueFromText(query, language, prefilledData);
       if(result.title === "Record Not Found") {
         throw new Error(`Could not find a record matching "${query}". Please try a different search.`);
       }
@@ -796,21 +872,6 @@ const App: React.FC = () => {
           } catch (imgError) {
              console.warn("Failed to process AI-provided label URL", imgError);
              processedLabelImage = undefined; // Set to undefined to trigger generation
-          }
-      }
-
-      // If no images were found or processed successfully, generate them
-      if (!processedCoverImage || !processedLabelImage) {
-          try {
-              const generatedImages = await generateRecordImages(result.artist, result.title, result.catalogNumber);
-              if (!processedCoverImage && generatedImages.coverUrl) {
-                  processedCoverImage = generatedImages.coverUrl;
-              }
-              if (!processedLabelImage && generatedImages.labelUrl) {
-                  processedLabelImage = generatedImages.labelUrl;
-              }
-          } catch (genError) {
-              console.warn("Failed to generate images", genError);
           }
       }
 
@@ -942,7 +1003,7 @@ const App: React.FC = () => {
         return (
           <div className="text-center text-white">
             <Spinner />
-            <p className="mt-4 text-lg">{t.appraising}</p>
+            <p className="mt-4 text-lg">{loadingSurface ? t.grading : t.appraising}</p>
             <p className="text-sm text-gray-400">{t.mayTakeAMoment}</p>
           </div>
         );
@@ -956,6 +1017,7 @@ const App: React.FC = () => {
           t={t}
           onAddCoverPhoto={() => triggerFileInput(editPhotoInputRef)}
           onAddLabelPhoto={() => triggerFileInput(editPhotoInputRef)}
+          onAddSurfacePhoto={() => triggerFileInput(surfacePhotoInputRef)}
           onAddCoverUrl={handleCoverUrlSubmit}
           isSearchingWebAssets={isSearchingWebAssets}
         />;
@@ -1053,6 +1115,7 @@ const App: React.FC = () => {
     <div className="min-h-screen bg-gray-900 text-white flex flex-col items-center font-sans">
         {/* Hidden Inputs for Editing Result Actions */}
         <input type="file" ref={editPhotoInputRef} onChange={handleAppendPhoto} accept="image/*" className="hidden" />
+        <input type="file" ref={surfacePhotoInputRef} onChange={handleSurfacePhoto} accept="image/*" className="hidden" />
 
       <header className="w-full max-w-7xl p-4 sm:p-6 flex items-center justify-between">
         <div className="flex items-center">

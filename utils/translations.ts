@@ -53,6 +53,13 @@ export const translations = {
     searching: "Searching...",
     addCoverUrl: "Add Cover URL",
     enterCoverUrl: "Enter image URL:",
+    scanSurface: "Grade Vinyl Surface",
+    scanSurfacePrompt: "Take a clear photo of the record grooves under good lighting to check for scratches.",
+    condition: "Condition",
+    gradingNotes: "Grading Notes",
+    grading: "Analyzing grooves...",
+    surfaceReference: "Vinyl Surface",
+    yourSurfaceScan: "Your Vinyl Scan",
   },
   'zh-TW': {
     valueYourVinyl: "為您的黑膠唱片估值",
@@ -107,6 +114,13 @@ export const translations = {
     searching: "搜尋中...",
     addCoverUrl: "加入封面網址",
     enterCoverUrl: "輸入圖片網址：",
+    scanSurface: "拍攝盤面進行估級",
+    scanSurfacePrompt: "請在充足光線下拍攝黑膠唱片溝槽，以利辨識刮痕與磨損。",
+    condition: "片況 (Condition)",
+    gradingNotes: "片況說明",
+    grading: "正在分析溝槽...",
+    surfaceReference: "黑膠盤面",
+    yourSurfaceScan: "您的盤面掃描",
   }
 };
 

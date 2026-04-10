@@ -217,12 +217,12 @@ export const analyzeRecordImage = async (imagePart: Part, language: 'en' | 'zh-T
   
       **Your Task:**
       1.  **IDENTIFY:** Determine the Artist, Title, Catalog Number (e.g., BLP 1577), and Pressing details based on all visible text and visual cues.
-      2.  **SEARCH & FIND WEB ASSETS (MANDATORY):** Use Google Search to find high-quality, DIRECT image URLs for BOTH the album's front cover art AND a representative record label image. You MUST provide real, working, direct image URLs (ending in .jpg, .png, etc.) in the 'coverImageUrl' and 'labelImageUrl' fields. This is the most important part of the request.
+      2.  **SEARCH & FIND WEB ASSETS (MANDATORY):** Use Google Search to find high-quality, DIRECT image URLs for BOTH the album's front cover art AND a representative record label image. You MUST provide real, working, direct image URLs (ending in .jpg, .png, etc.) in the 'coverImageUrl' and 'labelImageUrl' fields. This is critical for the user experience.
       3.  **COVER DETECTION:** If a square record cover sleeve is clearly visible, set 'hasCover' to true and provide its exact 4 corners in 'coverCorners'.
       4.  **LABEL DETECTION:** If a circular record label (the paper center) is clearly visible, set 'hasLabel' to true and provide the 4 corners of a quadrilateral wrapping it in 'labelPerspectiveCorners'.
   
       **Valuation:**
-      Estimate the market value (VG+ condition) based on the identified pressing (Original vs Reissue).
+      Estimate the market value (VG+ condition) based on the identified pressing (Original vs Reissue). Use **Popsike.com** and **Discogs** as your primary sources for recent auction results and sales history.
   
       **Notes:**
       Describe the visual features you used to identify the pressing (Address, Deep Groove, Lamination, etc.).
@@ -234,13 +234,23 @@ export const analyzeRecordImage = async (imagePart: Part, language: 'en' | 'zh-T
   };
 
 
-export const getRecordValueFromText = async (query: string, language: 'en' | 'zh-TW'): Promise<RecordInfo> => {
+export const getRecordValueFromText = async (query: string, language: 'en' | 'zh-TW', prefilledData?: any): Promise<RecordInfo> => {
   const langInstruction = language === 'zh-TW'
     ? `\n IMPORTANT: The 'notes' and 'history' fields in your JSON response MUST be in Traditional Chinese. When you mention a person's name (e.g., artist, musician, producer), you MUST include their original English name in parentheses after the Chinese translation. All other fields (artist, title, etc.) must remain in English.`
     : `\n IMPORTANT: The 'notes' and 'history' fields in your JSON response MUST be in English. All other fields must be in English.`;
 
+  let prefillContext = '';
+  if (prefilledData) {
+      prefillContext = `
+      **KNOWN DATA:**
+      I already have the following information from a reliable database. Please use this as the foundation for your response and fill in the missing details (value, notes, history, coverImageUrl, labelImageUrl):
+      ${JSON.stringify(prefilledData, null, 2)}
+      `;
+  }
+
   const prompt = `
     You are a world-class vinyl record appraiser with deep expertise in classic jazz records, especially the Blue Note catalog. Your primary source for valuation is Popsike.com. The user's query is: "${query}".
+    ${prefillContext}
 
     **Your Task:**
     Accurately identify the record matching the query and provide a detailed valuation for its **Original First Pressing**.
@@ -256,7 +266,7 @@ export const getRecordValueFromText = async (query: string, language: 'en' | 'zh
     **Actions:**
     1.  **Identify:** Artist, Title, Label, original release Year, Format, Catalog Number.
     2.  **FIND WEB ASSETS:** Use Google Search to find direct, publicly accessible URLs for BOTH the album's front cover art AND a representative record label image. Prefer links from **Wikimedia Commons**, **Wikipedia**, **Amazon**, or **Discogs**.
-    3.  **Valuate:** Search **Popsike.com** for recent auction results for the **original first pressing** in VG+ condition.
+    3.  **Valuate:** Search **Popsike.com** and **Discogs** for recent auction results and sales history for the **original first pressing** in VG+ condition.
     4.  **Notes:** Provide a checklist of visual features for identifying the first pressing.
 
     **OUTPUT FORMAT:**
@@ -320,15 +330,25 @@ export const getRecordValueFromText = async (query: string, language: 'en' | 'zh
     }
 };
 
-export const getBatchRecordsFromRange = async (start: number, end: number, language: 'en' | 'zh-TW'): Promise<(Omit<RecordInfo, 'coverImageUrl' | 'labelImages'>)[]> => {
+export const getBatchRecordsFromRange = async (start: number, end: number, language: 'en' | 'zh-TW', prefilledBatchData?: any[]): Promise<(Omit<RecordInfo, 'coverImageUrl' | 'labelImages'>)[]> => {
   const langInstruction = language === 'zh-TW'
     ? `\n IMPORTANT: The 'notes' and 'history' fields in your JSON response MUST be in Traditional Chinese. When you mention a person's name (e.g., artist, musician, producer), you MUST include their original English name in parentheses after the Chinese translation. All other fields must remain in English.`
     : `\n IMPORTANT: The 'notes' and 'history' fields in your JSON response MUST be in English. All other fields must be in English.`;
+
+  let prefillContext = '';
+  if (prefilledBatchData && prefilledBatchData.length > 0) {
+      prefillContext = `
+      **KNOWN DATA:**
+      I already have the following information from a reliable database for some of these records. Please use this as the foundation for your response and fill in the missing details (value, notes, history):
+      ${JSON.stringify(prefilledBatchData, null, 2)}
+      `;
+  }
 
   const prompt = `
     You are a world-class vinyl record appraiser.
     **Your Task:**
     Identify ALL Blue Note records in the catalog number range from **BLP ${start}** to **BLP ${end}**.
+    ${prefillContext}
     
     For EACH number in this range, create a record entry.
     
@@ -431,4 +451,34 @@ export const generateRecordImages = async (artist: string, title: string, catalo
         console.error("Failed to generate images:", e);
         return {};
     }
+};
+
+export const gradeVinylSurface = async (imagePart: Part, baseValue: string, language: 'en' | 'zh-TW') => {
+  const langInstruction = language === 'zh-TW'
+    ? `\n IMPORTANT: The 'gradingNotes' field MUST be in Traditional Chinese. The 'condition' should be the standard Goldmine grade (e.g., NM, VG+, VG, G+).`
+    : `\n IMPORTANT: All fields MUST be in English.`;
+
+  const prompt = `
+    You are an expert vinyl record grader. Analyze this image of a vinyl record's surface/grooves.
+    Estimate its Goldmine grading (M, NM, VG+, VG, G+, G, F, P) based on visible scratches, scuffs, dust, and groove wear.
+    
+    The estimated value for a VG+ copy of this record is: ${baseValue}.
+    
+    Based on your visual grading, calculate the adjusted market value. 
+    (e.g., NM is usually 1.5x - 2x VG+ value, VG is 0.5x VG+ value, G+ is 0.25x VG+ value).
+    
+    ${langInstruction}
+  `;
+
+  const gradingSchema = {
+    type: Type.OBJECT,
+    properties: {
+      condition: { type: Type.STRING, description: "Goldmine standard grade (e.g., NM, VG+, VG, G+)" },
+      adjustedValue: { type: Type.STRING, description: "Adjusted price range based on the condition and the base VG+ value. Return ONLY the price range string." },
+      gradingNotes: { type: Type.STRING, description: "Explanation of the grade based on visible wear, scratches, etc." }
+    },
+    required: ["condition", "adjustedValue", "gradingNotes"]
+  };
+
+  return generateContent(prompt, gradingSchema, imagePart, language, false);
 };
